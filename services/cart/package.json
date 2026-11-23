@@ -1,0 +1,29 @@
+{
+	"name": "@aahar/cart",
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"build": "yarn tsdown",
+		"start": "node --env-file=./src/.env.development ./dist/server.js",
+		"dev": "dotenv -e ./src/.env.development -- tsx watch ./src/server.ts",
+		"db:migrate": "dotenv -e ./src/.env.development -- tsx ./src/db/migrator.ts",
+		"db:rollback": "dotenv -e ./src/.env.development -- tsx ./src/db/migrator.ts --down"
+	},
+	"dependencies": {
+		"@aahar/logger": "workspace:^",
+		"@aahar/proto": "workspace:^",
+		"@bufbuild/protobuf": "^2.16.0",
+		"@bufbuild/protovalidate": "^1.3.0",
+		"@connectrpc/connect": "^2.3.0",
+		"@connectrpc/connect-node": "^2.3.0",
+		"@connectrpc/validate": "^0.2.0",
+		"ioredis": "^6.0.0"
+	},
+	"devDependencies": {
+		"@aahar/tsconfig": "workspace:^",
+		"@aahar/tsdown": "workspace:^",
+		"dotenv-cli": "^11.1.0",
+		"tsdown": "^0.23.7",
+		"tsx": "^4.23.15"
+	}
+}

@@ -1,0 +1,125 @@
+import {
+	AddItemResponseSchema,
+	type CartItem,
+	CartItemModifierSchema,
+	CartItemSchema,
+	CartService,
+	ClearCartResponseSchema,
+	GetCartResponseSchema
+} from '@aahar/proto/cart/v1';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
+import { catalogClient } from '../clients/catalog.js';
+import { kAuthContext } from '../interceptors/auth.gate.js';
+import { redis } from '../redis/client.js';
+import { generateCartItemId, generateCartPriceBreakdown } from '../services/cart.service.js';
+
+export default (router: ConnectRouter) =>
+	router.service(CartService, {
+		async getCart(_, ctx) {
+			const user = ctx.values.get(kAuthContext);
+			if (!user?.userId) throw new ConnectError('User not logged in.', Code.PermissionDenied);
+
+			const bytes = await redis.getBuffer(`cart:${user.userId}`);
+			if (!bytes) throw new ConnectError('No cart found.', Code.NotFound);
+
+			const data = fromBinary(GetCartResponseSchema, Buffer.from(bytes));
+
+			return create(GetCartResponseSchema, data);
+		},
+
+		async addItem(req, ctx) {
+			const user = ctx.values.get(kAuthContext);
+			if (!user?.userId) throw new ConnectError('User is not logged in.', Code.PermissionDenied);
+
+			const { itemId, quantity, modifiers: selectedModifierIds } = req;
+
+			const catalogData = await catalogClient.getItem({ id: itemId, includeModifiers: selectedModifierIds.length > 0 });
+			if (!catalogData.item?.isAvailable) throw new ConnectError('Item does not exist or is unavailable.', Code.NotFound);
+
+			const selectedSet = new Set(selectedModifierIds);
+			const validatedModifiers: { modifierId: string; name: string; priceDelta: bigint }[] = [];
+			let matchedModifiersCount = 0;
+
+			for (const modifierGroup of catalogData.modifierGroups) {
+				if (!modifierGroup.isAvailable)
+					throw new ConnectError(`Modifier group "${modifierGroup.name}" is unavailable.`, Code.InvalidArgument);
+
+				let groupSelectedCount = 0;
+
+				for (const modifier of modifierGroup.modifiers) {
+					if (selectedSet.has(modifier.id)) {
+						if (!modifier.isAvailable) throw new ConnectError(`Modifier "${modifier.name}" is unavailable.`, Code.InvalidArgument);
+
+						groupSelectedCount++;
+						matchedModifiersCount++;
+						validatedModifiers.push({
+							modifierId: modifier.id,
+							name: modifier.name,
+							priceDelta: modifier.priceDelta
+						});
+					}
+				}
+
+				if (groupSelectedCount < modifierGroup.minSelections || groupSelectedCount > modifierGroup.maxSelections)
+					throw new ConnectError(
+						`Invalid selection for modifier group "${modifierGroup.name}". Allowed selections: ${modifierGroup.maxSelections - modifierGroup.minSelections + 1}, given: ${groupSelectedCount}`,
+						Code.InvalidArgument
+					);
+			}
+
+			if (matchedModifiersCount !== selectedModifierIds.length)
+				throw new ConnectError('One or more modifiers do not belong to this item.', Code.InvalidArgument);
+
+			const cartItemId = generateCartItemId(itemId, selectedModifierIds);
+
+			const existingBytes = await redis.getBuffer(`cart:${user.userId}`);
+
+			let currentItems: CartItem[] = [];
+			if (existingBytes) {
+				const existingCart = fromBinary(GetCartResponseSchema, Buffer.from(existingBytes));
+				currentItems = existingCart.items;
+			}
+
+			const existingIndex = currentItems.findIndex((val) => val.cartItemId === cartItemId);
+			if (existingIndex > -1) {
+				currentItems[existingIndex].quantity += quantity;
+			} else {
+				currentItems.push(
+					create(CartItemSchema, {
+						cartItemId,
+						itemId: catalogData.item.id,
+						itemName: catalogData.item.name,
+						itemBasePrice: catalogData.item.basePrice,
+						itemPackagingFee: catalogData.item.packagingFee,
+						quantity,
+						modifiers: validatedModifiers.map((m) => create(CartItemModifierSchema, m))
+					})
+				);
+			}
+
+			const priceBreakdown = generateCartPriceBreakdown(currentItems);
+
+			const updatedCart = create(GetCartResponseSchema, {
+				items: currentItems,
+				breakdown: priceBreakdown
+			});
+
+			await redis.set(`cart:${user.userId}`, Buffer.from(toBinary(GetCartResponseSchema, updatedCart)), 'EX', 7200);
+
+			return create(AddItemResponseSchema, {
+				breakdown: priceBreakdown
+			});
+		},
+
+		async clearCart(_, ctx) {
+			const user = ctx.values.get(kAuthContext);
+			if (!user?.userId) throw new ConnectError('User is not logged in.', Code.PermissionDenied);
+
+			const data = await redis.del(`cart:${user.userId}`);
+
+			if (!data) throw new ConnectError('User has no cart.', Code.NotFound);
+
+			return create(ClearCartResponseSchema, {});
+		}
+	});

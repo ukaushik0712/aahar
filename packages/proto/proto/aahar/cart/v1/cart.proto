@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package aahar.cart.v1;
+
+import "buf/validate/validate.proto";
+
+service CartService {
+  rpc GetCart(GetCartRequest) returns (GetCartResponse);
+  rpc AddItem(AddItemRequest) returns (AddItemResponse);
+  rpc UpdateItemQuantity(UpdateItemQuantityRequest) returns (UpdateItemQuantityResponse);
+  rpc RemoveItem(RemoveItemRequest) returns (RemoveItemResponse);
+  rpc ClearCart(ClearCartRequest) returns (ClearCartResponse);
+}
+
+message CartItemModifier {
+  string modifier_id = 1;
+  string name = 2;
+  int64 price_delta = 3;
+}
+
+message CartItem {
+  string cart_item_id = 1;
+  string item_id = 2 [(buf.validate.field).string.uuid = true];
+  string item_name = 3;
+  int64 item_packaging_fee = 4;
+  int64 item_base_price = 5;
+  int32 quantity = 6 [(buf.validate.field).int32.gt = 0];
+  repeated CartItemModifier modifiers = 7;
+}
+
+message PriceBreakdown {
+  int64 sub_total = 1;
+  int64 packaging_fee = 2;
+  int64 taxes = 3;
+  int64 discount = 4;
+  int64 other_fees = 5;
+  int64 grand_total = 6;
+}
+
+message GetCartRequest {}
+message GetCartResponse {
+  repeated CartItem items = 1;
+  PriceBreakdown breakdown = 2;
+}
+
+message AddItemRequest {
+  string item_id = 1 [(buf.validate.field).string.uuid = true];
+  int32 quantity = 2 [(buf.validate.field).int32.gt = 0];
+  repeated string modifiers = 3 [
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.uuid = true
+  ];
+}
+message AddItemResponse {
+  PriceBreakdown breakdown = 1;
+}
+
+message UpdateItemQuantityRequest {
+  string cart_item_id = 1;
+  int32 quantity = 2 [(buf.validate.field).int32.gt = 0];
+}
+message UpdateItemQuantityResponse {
+  PriceBreakdown breakdown = 1;
+}
+
+message RemoveItemRequest {
+  string cart_item_id = 1;
+}
+message RemoveItemResponse {
+  PriceBreakdown breakdown = 1;
+}
+
+message ClearCartRequest {}
+message ClearCartResponse {}
