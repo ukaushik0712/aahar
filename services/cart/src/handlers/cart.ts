@@ -5,7 +5,8 @@ import {
 	CartItemSchema,
 	CartService,
 	ClearCartResponseSchema,
-	GetCartResponseSchema
+	GetCartResponseSchema,
+	UpdateItemQuantityResponseSchema
 } from '@aahar/proto/cart/v1';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError, type ConnectRouter } from '@connectrpc/connect';
@@ -34,7 +35,7 @@ export default (router: ConnectRouter) =>
 
 			const { itemId, quantity, modifiers: selectedModifierIds } = req;
 
-			const catalogData = await catalogClient.getItem({ id: itemId, includeModifiers: selectedModifierIds.length > 0 });
+			const catalogData = await catalogClient.getItem({ id: itemId, includeModifiers: true });
 			if (!catalogData.item?.isAvailable) throw new ConnectError('Item does not exist or is unavailable.', Code.NotFound);
 
 			const selectedSet = new Set(selectedModifierIds);
@@ -53,6 +54,7 @@ export default (router: ConnectRouter) =>
 
 						groupSelectedCount++;
 						matchedModifiersCount++;
+
 						validatedModifiers.push({
 							modifierId: modifier.id,
 							name: modifier.name,
@@ -108,6 +110,52 @@ export default (router: ConnectRouter) =>
 			await redis.set(`cart:${user.userId}`, Buffer.from(toBinary(GetCartResponseSchema, updatedCart)), 'EX', 7200);
 
 			return create(AddItemResponseSchema, {
+				breakdown: priceBreakdown
+			});
+		},
+
+		async updateItemQuantity(req, ctx) {
+			const user = ctx.values.get(kAuthContext);
+			const { cartItemId, quantity } = req;
+
+			if (!user?.userId) throw new ConnectError('User is not logged in.', Code.PermissionDenied);
+
+			const bytes = await redis.getBuffer(`cart:${user.userId}`);
+			if (!bytes) throw new ConnectError('No cart found.', Code.NotFound);
+
+			const data = fromBinary(GetCartResponseSchema, Buffer.from(bytes));
+
+			const currentItems: CartItem[] = [];
+
+			if (!data.items.find((m) => m.cartItemId === cartItemId)) throw new ConnectError('Item is not in cart.', Code.NotFound);
+
+			for (const item of data.items) {
+				if (item.cartItemId === cartItemId) {
+					if (quantity === 0) continue;
+					else
+						currentItems.push({
+							...item,
+							quantity
+						});
+				} else currentItems.push(item);
+			}
+
+			const priceBreakdown = generateCartPriceBreakdown(currentItems);
+
+			if (!currentItems.length) await redis.del(`cart:${user.userId}`);
+			else {
+				const newBytes = toBinary(
+					GetCartResponseSchema,
+					create(GetCartResponseSchema, {
+						items: currentItems,
+						breakdown: priceBreakdown
+					})
+				);
+
+				await redis.set(`cart:${user.userId}`, Buffer.from(newBytes), 'EX', 7200);
+			}
+
+			return create(UpdateItemQuantityResponseSchema, {
 				breakdown: priceBreakdown
 			});
 		},

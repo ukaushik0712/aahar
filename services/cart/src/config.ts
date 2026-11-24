@@ -15,7 +15,6 @@ export const server = {
 		getCart: UserRole.STUDENT,
 		addItem: UserRole.STUDENT,
 		updateItemQuantity: UserRole.STUDENT,
-		removeItem: UserRole.STUDENT,
 		clearCart: UserRole.STUDENT
 	} satisfies Record<keyof typeof CartService.method, UserRole>,
 

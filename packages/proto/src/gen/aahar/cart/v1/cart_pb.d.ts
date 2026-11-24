@@ -102,8 +102,6 @@ export declare type PriceBreakdown = Message<"aahar.cart.v1.PriceBreakdown"> & {
   taxes: bigint;
 
   /**
-   * due to coupons and other offers
-   *
    * @generated from field: int64 discount = 4;
    */
   discount: bigint;
@@ -238,38 +236,6 @@ export declare type UpdateItemQuantityResponse = Message<"aahar.cart.v1.UpdateIt
 export declare const UpdateItemQuantityResponseSchema: GenMessage<UpdateItemQuantityResponse>;
 
 /**
- * @generated from message aahar.cart.v1.RemoveItemRequest
- */
-export declare type RemoveItemRequest = Message<"aahar.cart.v1.RemoveItemRequest"> & {
-  /**
-   * @generated from field: string cart_item_id = 1;
-   */
-  cartItemId: string;
-};
-
-/**
- * Describes the message aahar.cart.v1.RemoveItemRequest.
- * Use `create(RemoveItemRequestSchema)` to create a new message.
- */
-export declare const RemoveItemRequestSchema: GenMessage<RemoveItemRequest>;
-
-/**
- * @generated from message aahar.cart.v1.RemoveItemResponse
- */
-export declare type RemoveItemResponse = Message<"aahar.cart.v1.RemoveItemResponse"> & {
-  /**
-   * @generated from field: aahar.cart.v1.PriceBreakdown breakdown = 1;
-   */
-  breakdown?: PriceBreakdown | undefined;
-};
-
-/**
- * Describes the message aahar.cart.v1.RemoveItemResponse.
- * Use `create(RemoveItemResponseSchema)` to create a new message.
- */
-export declare const RemoveItemResponseSchema: GenMessage<RemoveItemResponse>;
-
-/**
  * @generated from message aahar.cart.v1.ClearCartRequest
  */
 export declare type ClearCartRequest = Message<"aahar.cart.v1.ClearCartRequest"> & {
@@ -320,14 +286,6 @@ export declare const CartService: GenService<{
     methodKind: "unary";
     input: typeof UpdateItemQuantityRequestSchema;
     output: typeof UpdateItemQuantityResponseSchema;
-  },
-  /**
-   * @generated from rpc aahar.cart.v1.CartService.RemoveItem
-   */
-  removeItem: {
-    methodKind: "unary";
-    input: typeof RemoveItemRequestSchema;
-    output: typeof RemoveItemResponseSchema;
   },
   /**
    * @generated from rpc aahar.cart.v1.CartService.ClearCart

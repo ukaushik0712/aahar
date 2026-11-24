@@ -8,7 +8,6 @@ service CartService {
   rpc GetCart(GetCartRequest) returns (GetCartResponse);
   rpc AddItem(AddItemRequest) returns (AddItemResponse);
   rpc UpdateItemQuantity(UpdateItemQuantityRequest) returns (UpdateItemQuantityResponse);
-  rpc RemoveItem(RemoveItemRequest) returns (RemoveItemResponse);
   rpc ClearCart(ClearCartRequest) returns (ClearCartResponse);
 }
 
@@ -57,16 +56,9 @@ message AddItemResponse {
 
 message UpdateItemQuantityRequest {
   string cart_item_id = 1;
-  int32 quantity = 2 [(buf.validate.field).int32.gt = 0];
+  int32 quantity = 2 [(buf.validate.field).int32.gte = 0];
 }
 message UpdateItemQuantityResponse {
-  PriceBreakdown breakdown = 1;
-}
-
-message RemoveItemRequest {
-  string cart_item_id = 1;
-}
-message RemoveItemResponse {
   PriceBreakdown breakdown = 1;
 }
 
