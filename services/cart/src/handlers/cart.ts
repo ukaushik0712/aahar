@@ -21,7 +21,7 @@ export default (router: ConnectRouter) =>
 			const user = ctx.values.get(kAuthContext);
 			if (!user?.userId) throw new ConnectError('User not logged in.', Code.PermissionDenied);
 
-			const bytes = await redis.getBuffer(`cart:${user.userId}`);
+			const bytes = await redis.hgetBuffer(`cart:${user.userId}`, 'data');
 			if (!bytes) throw new ConnectError('No cart found.', Code.NotFound);
 
 			const data = fromBinary(GetCartResponseSchema, bytes);
@@ -74,48 +74,60 @@ export default (router: ConnectRouter) =>
 
 			const cartItemId = generateCartItemId(itemId, selectedModifierIds);
 
-			const existingBytes = await redis.getBuffer(`cart:${user.userId}`);
+			for (let attempt = 0; attempt < 4; attempt++) {
+				const existingBytes = await redis.hmgetBuffer(`cart:${user.userId}`, 'data', 'ver');
 
-			let currentItems: CartItem[] = [];
-			if (existingBytes) {
-				const existingCart = fromBinary(GetCartResponseSchema, existingBytes);
-				currentItems = existingCart.items;
-			}
+				let currentItems: CartItem[] = [];
 
-			const existingIndex = currentItems.findIndex((val) => val.cartItemId === cartItemId);
-			if (existingIndex > -1) {
-				currentItems[existingIndex].quantity += quantity;
+				if (existingBytes?.[0]) {
+					const existingCart = fromBinary(GetCartResponseSchema, existingBytes[0]);
+					currentItems = existingCart.items;
+				}
 
-				if (currentItems[existingIndex].quantity > 50)
-					throw new ConnectError('Individual item quantity cannot exceed 50.', Code.InvalidArgument);
-			} else {
-				if (currentItems.length >= 50) throw new ConnectError('Items cannot exceed 50.', Code.InvalidArgument);
+				const alreadyExistsIndex = currentItems.findIndex((val) => val.cartItemId === cartItemId);
+				if (alreadyExistsIndex > -1) {
+					currentItems[alreadyExistsIndex].quantity += quantity;
 
-				currentItems.push(
-					create(CartItemSchema, {
-						cartItemId,
-						itemId: catalogData.item.id,
-						itemName: catalogData.item.name,
-						itemBasePrice: catalogData.item.basePrice,
-						itemPackagingFee: catalogData.item.packagingFee,
-						quantity,
-						modifiers: validatedModifiers.map((m) => create(CartItemModifierSchema, m))
-					})
+					if (currentItems[alreadyExistsIndex].quantity > 50)
+						throw new ConnectError('Individual item quantity cannot exceed 50.', Code.InvalidArgument);
+				} else {
+					if (currentItems.length >= 50) throw new ConnectError('Items cannot exceed 50.', Code.InvalidArgument);
+
+					currentItems.push(
+						create(CartItemSchema, {
+							cartItemId,
+							itemId: catalogData.item.id,
+							itemName: catalogData.item.name,
+							itemBasePrice: catalogData.item.basePrice,
+							itemPackagingFee: catalogData.item.packagingFee,
+							quantity,
+							modifiers: validatedModifiers.map((m) => create(CartItemModifierSchema, m))
+						})
+					);
+				}
+
+				const priceBreakdown = generateCartPriceBreakdown(currentItems);
+
+				const updatedCart = create(GetCartResponseSchema, {
+					items: currentItems,
+					breakdown: priceBreakdown
+				});
+
+				const res = await redis.casSet(
+					`cart:${user.userId}`,
+					existingBytes?.[1]?.toString() ?? '0',
+					Buffer.from(toBinary(GetCartResponseSchema, updatedCart)),
+					7200
 				);
+
+				if (res === 1)
+					return create(AddItemResponseSchema, {
+						breakdown: priceBreakdown
+					});
+				else continue;
 			}
 
-			const priceBreakdown = generateCartPriceBreakdown(currentItems);
-
-			const updatedCart = create(GetCartResponseSchema, {
-				items: currentItems,
-				breakdown: priceBreakdown
-			});
-
-			await redis.set(`cart:${user.userId}`, Buffer.from(toBinary(GetCartResponseSchema, updatedCart)), 'EX', 7200);
-
-			return create(AddItemResponseSchema, {
-				breakdown: priceBreakdown
-			});
+			throw new ConnectError('Cart update conflict, please try again later.', Code.Aborted);
 		},
 
 		async updateItemQuantity(req, ctx) {
@@ -124,44 +136,52 @@ export default (router: ConnectRouter) =>
 
 			if (!user?.userId) throw new ConnectError('User is not logged in.', Code.PermissionDenied);
 
-			const bytes = await redis.getBuffer(`cart:${user.userId}`);
-			if (!bytes) throw new ConnectError('No cart found.', Code.NotFound);
+			for (let attempt = 0; attempt < 4; attempt++) {
+				const bytes = await redis.hmgetBuffer(`cart:${user.userId}`, 'data', 'ver');
+				if (!bytes?.[0]) throw new ConnectError('No cart found.', Code.NotFound);
 
-			const data = fromBinary(GetCartResponseSchema, bytes);
+				const data = fromBinary(GetCartResponseSchema, bytes[0]);
+				const existingVer = bytes?.[1]?.toString() ?? '0';
 
-			const currentItems: CartItem[] = [];
+				const currentItems: CartItem[] = [];
 
-			if (!data.items.find((m) => m.cartItemId === cartItemId)) throw new ConnectError('Item is not in cart.', Code.NotFound);
+				if (!data.items.find((m) => m.cartItemId === cartItemId)) throw new ConnectError('Item is not in cart.', Code.NotFound);
 
-			for (const item of data.items) {
-				if (item.cartItemId === cartItemId) {
-					if (quantity === 0) continue;
-					else
-						currentItems.push({
-							...item,
-							quantity
-						});
-				} else currentItems.push(item);
+				for (const item of data.items) {
+					if (item.cartItemId === cartItemId) {
+						if (quantity === 0) continue;
+						else
+							currentItems.push({
+								...item,
+								quantity
+							});
+					} else currentItems.push(item);
+				}
+
+				const priceBreakdown = generateCartPriceBreakdown(currentItems);
+
+				if (!currentItems.length) {
+					const res = await redis.casDel(`cart:${user.userId}`, existingVer);
+
+					if (res === 1) return create(UpdateItemQuantityResponseSchema, { breakdown: priceBreakdown });
+					else continue;
+				} else {
+					const newBytes = toBinary(
+						GetCartResponseSchema,
+						create(GetCartResponseSchema, {
+							items: currentItems,
+							breakdown: priceBreakdown
+						})
+					);
+
+					const res = await redis.casSet(`cart:${user.userId}`, existingVer, Buffer.from(newBytes), 7200);
+
+					if (res === 1) return create(UpdateItemQuantityResponseSchema, { breakdown: priceBreakdown });
+					else continue;
+				}
 			}
 
-			const priceBreakdown = generateCartPriceBreakdown(currentItems);
-
-			if (!currentItems.length) await redis.del(`cart:${user.userId}`);
-			else {
-				const newBytes = toBinary(
-					GetCartResponseSchema,
-					create(GetCartResponseSchema, {
-						items: currentItems,
-						breakdown: priceBreakdown
-					})
-				);
-
-				await redis.set(`cart:${user.userId}`, Buffer.from(newBytes), 'EX', 7200);
-			}
-
-			return create(UpdateItemQuantityResponseSchema, {
-				breakdown: priceBreakdown
-			});
+			throw new ConnectError('Cart update conflict, please try again later.', Code.Aborted);
 		},
 
 		async clearCart(_, ctx) {
