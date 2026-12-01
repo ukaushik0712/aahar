@@ -24,9 +24,9 @@ export default (router: ConnectRouter) =>
 			const bytes = await redis.getBuffer(`cart:${user.userId}`);
 			if (!bytes) throw new ConnectError('No cart found.', Code.NotFound);
 
-			const data = fromBinary(GetCartResponseSchema, Buffer.from(bytes));
+			const data = fromBinary(GetCartResponseSchema, bytes);
 
-			return create(GetCartResponseSchema, data);
+			return data;
 		},
 
 		async addItem(req, ctx) {
@@ -43,13 +43,12 @@ export default (router: ConnectRouter) =>
 			let matchedModifiersCount = 0;
 
 			for (const modifierGroup of catalogData.modifierGroups) {
-				if (!modifierGroup.isAvailable)
-					throw new ConnectError(`Modifier group "${modifierGroup.name}" is unavailable.`, Code.InvalidArgument);
-
 				let groupSelectedCount = 0;
 
 				for (const modifier of modifierGroup.modifiers) {
 					if (selectedSet.has(modifier.id)) {
+						if (!modifierGroup.isAvailable)
+							throw new ConnectError(`Modifier group "${modifierGroup.name}" is unavailable.`, Code.InvalidArgument);
 						if (!modifier.isAvailable) throw new ConnectError(`Modifier "${modifier.name}" is unavailable.`, Code.InvalidArgument);
 
 						groupSelectedCount++;
@@ -65,7 +64,7 @@ export default (router: ConnectRouter) =>
 
 				if (groupSelectedCount < modifierGroup.minSelections || groupSelectedCount > modifierGroup.maxSelections)
 					throw new ConnectError(
-						`Invalid selection for modifier group "${modifierGroup.name}". Allowed selections: ${modifierGroup.maxSelections - modifierGroup.minSelections + 1}, given: ${groupSelectedCount}`,
+						`Invalid selection for modifier group "${modifierGroup.name}". Allowed selections: ${modifierGroup.minSelections} (min), ${modifierGroup.maxSelections} (max); given: ${groupSelectedCount}`,
 						Code.InvalidArgument
 					);
 			}
@@ -79,14 +78,19 @@ export default (router: ConnectRouter) =>
 
 			let currentItems: CartItem[] = [];
 			if (existingBytes) {
-				const existingCart = fromBinary(GetCartResponseSchema, Buffer.from(existingBytes));
+				const existingCart = fromBinary(GetCartResponseSchema, existingBytes);
 				currentItems = existingCart.items;
 			}
 
 			const existingIndex = currentItems.findIndex((val) => val.cartItemId === cartItemId);
 			if (existingIndex > -1) {
 				currentItems[existingIndex].quantity += quantity;
+
+				if (currentItems[existingIndex].quantity > 50)
+					throw new ConnectError('Individual item quantity cannot exceed 50.', Code.InvalidArgument);
 			} else {
+				if (currentItems.length >= 50) throw new ConnectError('Items cannot exceed 50.', Code.InvalidArgument);
+
 				currentItems.push(
 					create(CartItemSchema, {
 						cartItemId,
@@ -123,7 +127,7 @@ export default (router: ConnectRouter) =>
 			const bytes = await redis.getBuffer(`cart:${user.userId}`);
 			if (!bytes) throw new ConnectError('No cart found.', Code.NotFound);
 
-			const data = fromBinary(GetCartResponseSchema, Buffer.from(bytes));
+			const data = fromBinary(GetCartResponseSchema, bytes);
 
 			const currentItems: CartItem[] = [];
 

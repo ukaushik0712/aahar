@@ -19,6 +19,7 @@ export async function authGate(context: HandlerContext) {
 	if (requiredRole === undefined) throw new ConnectError('No permissions specified for this route. Contact developers.', Code.PermissionDenied);
 
 	const roleNum = UserRole[role as keyof typeof UserRole];
+	if (!roleNum || typeof roleNum !== 'number') throw new ConnectError('Invalid role specified.', Code.InvalidArgument);
 	if (!roleNum || requiredRole > roleNum) throw new ConnectError('Insufficient permissions for this operation.', Code.PermissionDenied);
 
 	context.values.set(kAuthContext, {

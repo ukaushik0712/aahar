@@ -4,8 +4,7 @@ import { parseEnvNumber, parseEnvString } from '@aahar/util/env';
 
 export const dragonfly = {
 	host: parseEnvString('AAHAR_CART_DRAGONFLY_HOST', 'localhost'),
-	port: parseEnvNumber('AAHAR_CART_DRAGONFLY_PORT', 6379),
-	username: parseEnvString('AAHAR_CART_DRAGONFLY_USERNAME', 'admin')
+	port: parseEnvNumber('AAHAR_CART_DRAGONFLY_PORT', 6379)
 } as const;
 
 export const server = {
@@ -20,17 +19,32 @@ export const server = {
 
 	// TODO: replace with config keys in redis for admin dashboard
 	pricing: {
-		// biome-ignore lint/correctness/noUnusedFunctionParameters: TBD
-		taxesCalculator: (subTotal: bigint, packagingFee: bigint, discount: bigint) => {
-			// use the above to calculate the final tax,
-			// for eg, GST on subtotal, on packaging fee, etc
-			return 0;
+		taxesCalculator: (subTotal: bigint, packagingFee: bigint, discount: bigint): bigint => {
+			// below is only a real-world example and can be changed according to need
+			// 5% of taxable amount = GST, 2.5% = SGST
+
+			// the logic here uses a basis point (1/100 of 1%) to prevent any fractions, avoiding `number`'s due to floating point inconsistencies
+
+			let taxableAmount = subTotal + packagingFee - discount;
+
+			taxableAmount = taxableAmount < 0n ? 0n : taxableAmount; // clamp at >= 0n
+
+			const gst = taxableAmount * 500n; // 5% translates to 500n (acc to the basis point)
+			const sgst = taxableAmount * 250n;
+
+			return (gst + sgst + 5000n) / 10000n;
 		},
-		// biome-ignore lint/correctness/noUnusedFunctionParameters: TBD
-		otherFeesCalculator: (subTotal: bigint, packagingFee: bigint, discount: bigint, taxes: bigint) => {
+		otherFeesCalculator: (subTotal: bigint, packagingFee: bigint, discount: bigint, taxes: bigint): bigint => {
 			// can be used to calculate fees such as convenience fee
-			// for eg, convenience fee is 10% of sub total, or 15 rupees, which ever is higher.
-			return 0;
+			// for eg, convenience fee is 10% of sub total, or 15 rupees, which ever is higher, as shown below
+
+			let taxableAmount = subTotal + packagingFee - discount;
+
+			taxableAmount = taxableAmount < 0n ? 0n : taxableAmount; // clamp at >= 0n
+
+			const fee = (taxableAmount * 1000n) / 10000n;
+
+			return fee > 1500n ? 1500n : fee;
 		}
 	}
 } as const;

@@ -5,9 +5,7 @@
 	"scripts": {
 		"build": "yarn tsdown",
 		"start": "node --env-file=./src/.env.development ./dist/server.js",
-		"dev": "dotenv -e ./src/.env.development -- tsx watch ./src/server.ts",
-		"db:migrate": "dotenv -e ./src/.env.development -- tsx ./src/db/migrator.ts",
-		"db:rollback": "dotenv -e ./src/.env.development -- tsx ./src/db/migrator.ts --down"
+		"dev": "dotenv -e ./src/.env.development -- tsx watch ./src/server.ts"
 	},
 	"dependencies": {
 		"@aahar/logger": "workspace:^",

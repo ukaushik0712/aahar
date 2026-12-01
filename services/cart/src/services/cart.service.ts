@@ -19,17 +19,22 @@ export function generateCartPriceBreakdown(items: CartItem[]) {
 
 	for (const item of items) {
 		let unitPrice = item.itemBasePrice;
+
 		for (const modifier of item.modifiers) {
 			unitPrice += modifier.priceDelta;
 		}
 
+		unitPrice = unitPrice < 0n ? 0n : unitPrice; // clamp at >= 0n
 		subTotal += unitPrice * BigInt(item.quantity);
 		packagingFee += item.itemPackagingFee * BigInt(item.quantity);
 	}
 
-	const taxes = BigInt(server.pricing.taxesCalculator(subTotal, packagingFee, discount));
-	const otherFees = BigInt(server.pricing.otherFeesCalculator(subTotal, packagingFee, discount, taxes));
-	const grandTotal = subTotal + packagingFee - discount + taxes + otherFees;
+	const taxes = server.pricing.taxesCalculator(subTotal, packagingFee, discount);
+	const otherFees = server.pricing.otherFeesCalculator(subTotal, packagingFee, discount, taxes);
+
+	let grandTotal = subTotal + packagingFee - discount + taxes + otherFees;
+
+	grandTotal = grandTotal < 0n ? 0n : grandTotal;
 
 	return {
 		subTotal,

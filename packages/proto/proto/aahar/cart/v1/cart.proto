@@ -44,10 +44,14 @@ message GetCartResponse {
 
 message AddItemRequest {
   string item_id = 1 [(buf.validate.field).string.uuid = true];
-  int32 quantity = 2 [(buf.validate.field).int32.gt = 0];
+  int32 quantity = 2 [
+    (buf.validate.field).int32.gt = 0,
+    (buf.validate.field).int32.lte = 20
+  ];
   repeated string modifiers = 3 [
     (buf.validate.field).repeated.unique = true,
-    (buf.validate.field).repeated.items.string.uuid = true
+    (buf.validate.field).repeated.items.string.uuid = true,
+    (buf.validate.field).repeated.max_items = 20
   ];
 }
 message AddItemResponse {
@@ -55,8 +59,11 @@ message AddItemResponse {
 }
 
 message UpdateItemQuantityRequest {
-  string cart_item_id = 1;
-  int32 quantity = 2 [(buf.validate.field).int32.gte = 0];
+  string cart_item_id = 1 [(buf.validate.field).string.len = 32];
+  int32 quantity = 2 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 50
+  ];
 }
 message UpdateItemQuantityResponse {
   PriceBreakdown breakdown = 1;
